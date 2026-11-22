@@ -1,0 +1,44 @@
+@host = http://localhost:3000
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjEsImVtYWlsIjoiYW5AZXhhbXBsZS5jb20iLCJpYXQiOjE3OTQzMzEyOTMsImV4cCI6MTc5NDQxNzY5M30.3PDD3Z0hS89o-VeGutDp6goge1AZwvpJv0YNE1_kdeY
+
+### Đăng ký
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{ "email": "an@example.com", "password": "123456", "fullName": "Nguyen Van An" }
+
+### Đăng nhập
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "an@example.com", "password": "123456" }
+
+### Tạo task
+POST {{host}}/tasks
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "title": "Làm báo cáo", "dueDate": "2026-11-20" }
+
+### Danh sách
+GET {{host}}/tasks
+Authorization: Bearer {{token}}
+
+### Lọc theo trạng thái
+GET {{host}}/tasks?status=DOING
+Authorization: Bearer {{token}}
+
+### Lọc theo hạn
+GET {{host}}/tasks?dueAfter=2026-11-01&dueBefore=2026-11-30
+Authorization: Bearer {{token}}
+
+### Đổi trạng thái
+PATCH {{host}}/tasks/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "status": "DONE" }
+
+### Xóa
+DELETE {{host}}/tasks/1
+Authorization: Bearer {{token}}
