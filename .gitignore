@@ -59,4 +59,5 @@ pids
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 taskmanager.db
-.env
+.envtaskmanager.db
+*.db

@@ -28,3 +28,9 @@ export class LoginDto {
   @MaxLength(72)
   password: string;
 }
+
+export class DeleteAccountDto {
+  @IsNotEmpty()
+  @MaxLength(72)
+  password: string;
+}
