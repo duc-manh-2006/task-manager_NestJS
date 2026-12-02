@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Task Manager</title>
+<script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -38,10 +39,10 @@
   <header>
     <div class="bar">
       <span class="logo">Task Manager</span>
-      <span class="who"><span id="who"></span><button class="btn dz" id="btn-del-acc">Xóa tài khoản</button><button class="btn" id="logout">Đăng xuất</button></span>
+      <span class="who"><span class="avatar avatar-small" aria-label="Ảnh đại diện"><img id="header-avatar" alt="" hidden><span id="header-initials">?</span></span><span id="who"></span><button type="button" class="btn" id="btn-account">Tài khoản cá nhân</button><button class="btn" id="logout">Đăng xuất</button></span>
     </div>
   </header>
-  <main>
+  <main id="tasks-page">
     <div class="stats" id="stats">
       <button type="button" class="stat on" data-s="" style="--c:#3d5afe;--on:#fff"><b id="n-all">0</b><span>Tổng số công việc</span></button>
       <button type="button" class="stat" data-s="DOING" style="--c:#ffc233;--on:#161a3a"><b id="n-doing">0</b><span>Đang làm</span></button>
@@ -69,6 +70,77 @@
     </div>
 
     <div class="list" id="list"></div>
+  </main>
+  <main id="account-page" hidden>
+    <div class="head">
+      <h1 tabindex="-1" id="account-heading">Tài khoản cá nhân</h1>
+      <button type="button" class="btn" id="back-to-tasks">Về trang chủ</button>
+    </div>
+    <section class="settings-card" aria-labelledby="avatar-heading">
+      <h2 id="avatar-heading">Ảnh đại diện</h2>
+      <div class="avatar-settings">
+        <div class="avatar"><img id="profile-avatar" alt="Ảnh đại diện của bạn" hidden><span id="profile-initials">?</span></div>
+        <div>
+          <label for="avatar-file">Chọn ảnh mới</label>
+          <input type="file" id="avatar-file" accept="image/png,image/jpeg,image/webp" aria-describedby="avatar-hint">
+          <p class="hint" id="avatar-hint">JPG, PNG hoặc WebP, tối đa 5 MB. Ảnh được tự thu nhỏ và lưu ngay khi chọn.</p>
+          <button type="button" class="btn link danger" id="avatar-remove" disabled>Xóa ảnh đại diện</button>
+        </div>
+      </div>
+      <p id="avatar-msg" class="form-message" role="status" aria-live="polite"></p>
+    </section>
+    <section class="settings-card" aria-labelledby="profile-heading">
+      <h2 id="profile-heading">Thông tin cá nhân</h2>
+      <form id="profile-form">
+        <label for="profile-email">Email đăng nhập</label>
+        <input id="profile-email" type="email" autocomplete="email" readonly>
+        <label for="profile-name">Họ tên</label>
+        <input id="profile-name" autocomplete="name" maxlength="100" required disabled>
+        <p id="profile-msg" class="form-message" role="status" aria-live="polite"></p>
+        <div class="settings-actions">
+          <button type="submit" class="btn primary" id="profile-save" disabled>Lưu thay đổi</button>
+          <button type="button" class="btn" id="profile-retry" hidden>Thử tải lại</button>
+        </div>
+      </form>
+    </section>
+    <section class="settings-card" aria-labelledby="email-heading">
+      <h2 id="email-heading">Đổi email đăng nhập</h2>
+      <form id="email-form">
+        <label for="email-new">Email mới</label>
+        <input id="email-new" type="email" autocomplete="email" required>
+        <label for="email-password">Mật khẩu hiện tại</label>
+        <input id="email-password" type="password" autocomplete="current-password" required>
+        <p class="hint">Sau khi lưu, bạn sẽ dùng email mới để đăng nhập.</p>
+        <p id="email-msg" class="form-message" role="status" aria-live="polite"></p>
+        <div class="settings-actions"><button type="submit" class="btn primary" id="email-save">Đổi email</button></div>
+      </form>
+    </section>
+    <section class="settings-card" aria-labelledby="password-heading">
+      <h2 id="password-heading">Đổi mật khẩu</h2>
+      <form id="password-form">
+        <label for="password-current">Mật khẩu hiện tại</label>
+        <input id="password-current" type="password" autocomplete="current-password" required>
+        <label for="password-new">Mật khẩu mới</label>
+        <input id="password-new" type="password" autocomplete="new-password" aria-describedby="password-hint" minlength="6" required>
+        <p class="hint" id="password-hint">Ít nhất 6 ký tự, tối đa 72 byte UTF-8. Ký tự có dấu và emoji có thể chiếm nhiều byte.</p>
+        <label for="password-confirm">Xác nhận mật khẩu mới</label>
+        <input id="password-confirm" type="password" autocomplete="new-password" required>
+        <p id="password-msg" class="form-message" role="status" aria-live="polite"></p>
+        <div class="settings-actions"><button type="submit" class="btn primary" id="password-save">Đổi mật khẩu</button></div>
+      </form>
+    </section>
+    <section class="settings-card" aria-labelledby="theme-heading">
+      <h2 id="theme-heading">Giao diện</h2>
+      <label for="theme-select">Chế độ hiển thị</label>
+      <select id="theme-select"><option value="light">Sáng</option><option value="dark">Tối</option></select>
+      <p class="hint">Áp dụng ngay và ghi nhớ trên trình duyệt này.</p>
+      <p id="theme-msg" class="form-message" role="status" aria-live="polite"></p>
+    </section>
+    <section class="settings-card danger-zone" aria-labelledby="delete-heading">
+      <h2 id="delete-heading">Xóa tài khoản</h2>
+      <p>Tài khoản và toàn bộ công việc của bạn sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.</p>
+      <button type="button" class="btn primary warn" id="btn-del-acc">Xóa tài khoản</button>
+    </section>
   </main>
 </section>
 
@@ -117,7 +189,7 @@
     <p class="error" id="acc-err"></p>
     <div class="foot">
       <button type="button" class="btn" id="acc-cancel">Hủy</button>
-      <button class="btn primary warn">Xóa tài khoản</button>
+      <button class="btn primary warn" id="acc-submit">Xóa tài khoản</button>
     </div>
   </form>
 </dialog>

@@ -15,6 +15,9 @@ export class User {
   @Column()
   fullName: string;
 
+  @Column({ type: 'text', nullable: true })
+  avatar: string | null;
+
   @OneToMany(() => Task, (task) => task.user)
   tasks: Task[];
 }

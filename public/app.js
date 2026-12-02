@@ -17,22 +17,36 @@ const LABEL = { TODO: 'Cần làm', DOING: 'Đang làm', DONE: 'Hoàn thành' };
 const PRI = { LOW: 'Ưu tiên thấp', MEDIUM: 'Ưu tiên vừa', HIGH: 'Ưu tiên cao' };
 const RANK = { HIGH: 0, MEDIUM: 1, LOW: 2 };
 let token = localStorage.getItem('token');
+let sessionEpoch = 0;
 let tasks = [];
 let all = [];
 let loadSeq = 0;
 let filter = { status: '', after: '', before: '', q: '' };
 let editingId = null;
+let editSubmitting = false;
+let profileSeq = 0;
+let profileLoaded = false;
+let profileSubmitting = false;
+let passwordSubmitting = false;
+let accountDeleting = false;
+let avatarSubmitting = false;
+let emailSubmitting = false;
+let avatarValue = null;
+let profileName = '';
+let avatarRevision = 0;
+let emailRevision = 0;
 let mode = 'login';
 
 // Gọi API (cùng địa chỉ với trang web nên không cần cấu hình CORS)
 async function api(path, method = 'GET', body) {
+  const multipart = body instanceof FormData;
   const res = await fetch(path, {
     method,
     headers: {
-      'Content-Type': 'application/json',
+      ...(!multipart ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: 'Bearer ' + token } : {}),
     },
-    body: body ? JSON.stringify(body) : undefined,
+    body: multipart ? body : body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => null);
   if (res.status === 401 && token) { const m = 'Phiên đăng nhập đã hết hạn, hãy đăng nhập lại'; logout(m); throw new Error(m); }
@@ -74,6 +88,7 @@ $('#auth-form').onsubmit = async (e) => {
     }
     const r = await api('/auth/login', 'POST', { email, password });
     token = r.accessToken;
+    sessionEpoch++;
     localStorage.setItem('token', token);
     localStorage.setItem('email', email);
     start();
@@ -81,7 +96,19 @@ $('#auth-form').onsubmit = async (e) => {
 };
 
 function logout(msg = '') {
+  sessionEpoch++;
+  history.replaceState(null, '', '#login');
   loadSeq++; // hủy mọi lần tải đang chờ
+  profileSeq++;
+  profileLoaded = false;
+  $('#profile-email').value = $('#profile-name').value = '';
+  profileName = '';
+  setAvatar(null);
+  $('#email-new').value = '';
+  clearPasswordFields();
+  $('#acc-pass').value = '';
+  document.querySelectorAll('dialog[open]').forEach((dlg) => dlg.close());
+  editingId = null;
   token = null;
   localStorage.removeItem('token');
   localStorage.removeItem('email');
@@ -170,9 +197,23 @@ function render() {
 
 $('#list').onchange = async (e) => {
   if (e.target.dataset.act !== 'status') return;
-  const id = e.target.closest('.row').dataset.id;
-  try { await api('/tasks/' + id, 'PATCH', { status: e.target.value }); toast('Đã chuyển sang ' + LABEL[e.target.value]); load(); }
-  catch (err) { $('#app-err').textContent = err.message; }
+  const select = e.target;
+  if (select.disabled) return;
+  const id = Number(select.closest('.row').dataset.id);
+  const task = tasks.find((t) => t.id === id);
+  if (!task) return;
+  const previousStatus = task.status;
+  const status = select.value;
+  select.disabled = true;
+  try {
+    await api('/tasks/' + id, 'PATCH', { status });
+    task.status = status;
+    toast('Đã chuyển sang ' + LABEL[status]);
+    await load();
+  } catch (err) {
+    select.value = previousStatus;
+    $('#app-err').textContent = err.message;
+  } finally { select.disabled = false; }
 };
 
 $('#list').onclick = async (e) => {
@@ -218,10 +259,11 @@ function askDelete(title) {
   $('#del-text').textContent = 'Công việc "' + title + '" sẽ bị xóa vĩnh viễn.';
   const dlg = $('#dlg-del');
   return new Promise((resolve) => {
-    const done = (v) => { dlg.close(); resolve(v); };
+    const done = (v) => { resolve(v); dlg.close(); };
     $('#del-yes').onclick = () => done(true);
     $('#del-no').onclick = () => done(false);
     dlg.oncancel = () => resolve(false);
+    dlg.onclose = () => resolve(false);
     dlg.showModal();
   });
 }
@@ -245,7 +287,7 @@ $('#btn-add').onclick = () => openDialog(null);
 // Phím tắt: nhấn N để thêm việc (khi không đang gõ chữ và không có hộp thoại nào mở)
 document.addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() !== 'n' || e.ctrlKey || e.metaKey || e.altKey) return;
-  if ($('#app').hidden || document.querySelector('dialog[open]')) return;
+  if ($('#app').hidden || $('#tasks-page').hidden || document.querySelector('dialog[open]')) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
   e.preventDefault();
   openDialog(null);
@@ -254,6 +296,7 @@ document.addEventListener('keydown', (e) => {
 /* ---------- Sửa (hộp thoại; nhấn Esc để đóng) ---------- */
 $('#edit-form').onsubmit = async (e) => {
   e.preventDefault();
+  if (editSubmitting) return;
   const body = {
     title: $('#e-title').value.trim(),
     description: $('#e-desc').value.trim() || null,
@@ -262,6 +305,9 @@ $('#edit-form').onsubmit = async (e) => {
     dueDate: $('#e-due').value || null,
   };
   const adding = editingId === null;
+  editSubmitting = true;
+  $('#e-save').disabled = true;
+  $('#edit-err').textContent = '';
   try {
     if (adding) await api('/tasks', 'POST', body);
     else await api('/tasks/' + editingId, 'PATCH', body);
@@ -269,8 +315,265 @@ $('#edit-form').onsubmit = async (e) => {
     toast(adding ? 'Đã thêm công việc' : 'Đã lưu thay đổi');
     load();
   } catch (err) { $('#edit-err').textContent = err.message; }
+  finally {
+    editSubmitting = false;
+    $('#e-save').disabled = false;
+  }
 };
 $('#e-cancel').onclick = () => $('#dlg').close();
+
+/* ---------- Tài khoản cá nhân ---------- */
+function accountMessage(selector, message, success = false) {
+  const el = $(selector);
+  el.textContent = message;
+  el.classList.toggle('success', success);
+  el.classList.toggle('error', !success && !!message);
+}
+
+function clearPasswordFields() {
+  $('#password-current').value = $('#password-new').value = $('#password-confirm').value = '';
+  $('#email-password').value = '';
+}
+
+function setAvatar(avatar) {
+  avatarValue = avatar || null;
+  const initials = profileName.trim().split(/\s+/).filter(Boolean).slice(-2).map((part) => Array.from(part)[0]).join('').toUpperCase() || '?';
+  for (const prefix of ['header', 'profile']) {
+    const img = $('#' + prefix + '-avatar');
+    img.hidden = !avatarValue;
+    if (avatarValue) img.src = avatarValue;
+    else img.removeAttribute('src');
+    const fallback = $('#' + prefix + '-initials');
+    fallback.textContent = initials;
+    fallback.hidden = !!avatarValue;
+  }
+  $('#avatar-remove').disabled = !avatarValue || avatarSubmitting;
+}
+
+async function avatarBlob(file) {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('Vui lòng chọn ảnh JPG, PNG hoặc WebP');
+  if (file.size > 5 * 1024 * 1024) throw new Error('Ảnh không được vượt quá 5 MB');
+  let bitmap;
+  try { bitmap = await createImageBitmap(file); }
+  catch { throw new Error('Không đọc được ảnh. Hãy chọn ảnh khác.'); }
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 256, 256);
+    const size = Math.min(bitmap.width, bitmap.height);
+    ctx.drawImage(bitmap, (bitmap.width - size) / 2, (bitmap.height - size) / 2, size, size, 0, 0, 256, 256);
+    return await new Promise((resolve, reject) => canvas.toBlob((blob) => {
+      if (blob && blob.size <= 256 * 1024) resolve(blob);
+      else reject(new Error('Không xử lý được ảnh. Hãy chọn ảnh khác.'));
+    }, 'image/jpeg', 0.85));
+  } finally { bitmap.close(); }
+}
+
+async function saveAvatar(file) {
+  if (!profileLoaded || avatarSubmitting) return;
+  const sessionId = sessionEpoch;
+  avatarSubmitting = true;
+  $('#avatar-file').disabled = $('#avatar-remove').disabled = true;
+  accountMessage('#avatar-msg', 'Đang lưu ảnh...');
+  try {
+    let body;
+    if (file) {
+      const blob = await avatarBlob(file);
+      if (sessionEpoch !== sessionId) return;
+      body = new FormData();
+      body.append('avatar', blob, 'avatar.jpg');
+    }
+    const result = await api('/auth/me/avatar', file ? 'POST' : 'DELETE', body);
+    if (sessionEpoch !== sessionId) return;
+    avatarRevision++;
+    setAvatar(result.avatar);
+    accountMessage('#avatar-msg', file ? 'Đã lưu ảnh đại diện' : 'Đã xóa ảnh đại diện', true);
+  } catch (err) {
+    if (sessionEpoch === sessionId) accountMessage('#avatar-msg', err.message);
+  } finally {
+    avatarSubmitting = false;
+    $('#avatar-file').value = '';
+    $('#avatar-file').disabled = !profileLoaded;
+    $('#avatar-remove').disabled = !profileLoaded || !avatarValue;
+  }
+}
+$('#avatar-file').onchange = (e) => { const file = e.target.files[0]; if (file) return saveAvatar(file); };
+$('#avatar-remove').onclick = () => saveAvatar(null);
+
+$('#email-form').onsubmit = async (e) => {
+  e.preventDefault();
+  if (emailSubmitting) return;
+  const sessionId = sessionEpoch;
+  emailSubmitting = true;
+  $('#email-save').disabled = true;
+  accountMessage('#email-msg', '');
+  try {
+    const result = await api('/auth/me/email', 'PATCH', {
+      email: $('#email-new').value.trim(), currentPassword: $('#email-password').value,
+    });
+    if (sessionEpoch !== sessionId) return;
+    token = result.accessToken;
+    localStorage.setItem('token', token);
+    localStorage.setItem('email', result.email);
+    emailRevision++;
+    $('#profile-email').value = $('#who').textContent = result.email;
+    $('#email-new').value = $('#email-password').value = '';
+    accountMessage('#email-msg', result.message, true);
+  } catch (err) {
+    if (sessionEpoch === sessionId) accountMessage('#email-msg', err.message);
+  } finally {
+    emailSubmitting = false;
+    $('#email-save').disabled = false;
+  }
+};
+
+function applyTheme(theme) {
+  const value = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = value;
+  $('#theme-select').value = value;
+  try {
+    localStorage.setItem('theme', value);
+    accountMessage('#theme-msg', 'Đã lưu giao diện ' + (value === 'dark' ? 'tối' : 'sáng'), true);
+  } catch { accountMessage('#theme-msg', 'Đã áp dụng. Trình duyệt không cho phép lưu lựa chọn.'); }
+}
+$('#theme-select').value = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+$('#theme-select').onchange = (e) => applyTheme(e.target.value);
+
+async function loadProfile() {
+  const seq = ++profileSeq;
+  const avatarVersion = avatarRevision, emailVersion = emailRevision;
+  profileLoaded = false;
+  $('#profile-name').disabled = $('#profile-save').disabled = true;
+  $('#avatar-file').disabled = $('#avatar-remove').disabled = true;
+  $('#profile-retry').hidden = true;
+  $('#profile-email').value = $('#profile-name').value = '';
+  accountMessage('#profile-msg', 'Đang tải thông tin...');
+  try {
+    const profile = await api('/auth/me');
+    if (seq !== profileSeq) return;
+    if (emailVersion === emailRevision) {
+      $('#profile-email').value = profile.email || '';
+      $('#who').textContent = profile.email || '';
+      if (profile.email) localStorage.setItem('email', profile.email);
+    }
+    $('#profile-name').value = profile.fullName;
+    profileName = profile.fullName || '';
+    if (avatarVersion === avatarRevision) setAvatar(profile.avatar);
+    profileLoaded = true;
+    accountMessage('#profile-msg', '');
+  } catch (err) {
+    if (seq !== profileSeq) return;
+    accountMessage('#profile-msg', err.message);
+    $('#profile-retry').hidden = false;
+  } finally {
+    if (seq === profileSeq) {
+      $('#profile-name').disabled = !profileLoaded;
+      $('#profile-save').disabled = !profileLoaded || profileSubmitting;
+      $('#avatar-file').disabled = !profileLoaded || avatarSubmitting;
+      $('#avatar-remove').disabled = !profileLoaded || !avatarValue || avatarSubmitting;
+    }
+  }
+}
+
+async function showAccount() {
+  $('#tasks-page').hidden = true;
+  $('#account-page').hidden = false;
+  $('#account-heading').focus();
+  clearPasswordFields();
+  accountMessage('#password-msg', '');
+  accountMessage('#email-msg', '');
+  accountMessage('#avatar-msg', '');
+  await loadProfile();
+}
+function openAccount() { return navigate('account'); }
+$('#btn-account').onclick = openAccount;
+$('#profile-retry').onclick = loadProfile;
+function showTasks() {
+  profileSeq++;
+  $('#account-page').hidden = true;
+  $('#tasks-page').hidden = false;
+  clearPasswordFields();
+  $('#btn-account').focus();
+}
+$('#back-to-tasks').onclick = () => navigate('tasks');
+
+// Mỗi trang có một mục lịch sử; Back/Forward chỉ hiển thị lại trang,
+// không thêm mục mới và không ép người dùng ở lại ứng dụng.
+function navigate(page, replace = false) {
+  if (!token) { logout(); return; }
+  const target = page === 'account' ? 'account' : 'tasks';
+  const hash = '#' + target;
+  if (replace) history.replaceState(null, '', hash);
+  else if (location.hash !== hash) history.pushState(null, '', hash);
+  document.querySelectorAll('dialog[open]').forEach((dlg) => dlg.close());
+  return target === 'account' ? showAccount() : showTasks();
+}
+
+window.addEventListener('popstate', () => {
+  return navigate(location.hash === '#account' ? 'account' : 'tasks', true);
+});
+// Trình duyệt có thể khôi phục trang từ bộ nhớ sau khi người dùng đã đăng xuất.
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted) return;
+  token = localStorage.getItem('token');
+  if (token) start();
+  else logout();
+});
+
+$('#profile-form').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!profileLoaded || profileSubmitting) return;
+  const fullName = $('#profile-name').value.trim();
+  if (!fullName) return accountMessage('#profile-msg', 'Vui lòng nhập họ tên');
+  const sessionId = sessionEpoch;
+  const seq = profileSeq;
+  profileSubmitting = true;
+  $('#profile-save').disabled = true;
+  accountMessage('#profile-msg', '');
+  try {
+    const profile = await api('/auth/me', 'PATCH', { fullName });
+    if (sessionEpoch !== sessionId || seq !== profileSeq) return;
+    $('#profile-name').value = profile.fullName;
+    profileName = profile.fullName;
+    setAvatar(avatarValue);
+    accountMessage('#profile-msg', 'Đã lưu thông tin cá nhân', true);
+  } catch (err) {
+    if (sessionEpoch === sessionId && seq === profileSeq) accountMessage('#profile-msg', err.message);
+  } finally {
+    profileSubmitting = false;
+    $('#profile-save').disabled = !profileLoaded;
+  }
+};
+
+$('#password-form').onsubmit = async (e) => {
+  e.preventDefault();
+  if (passwordSubmitting) return;
+  const body = {
+    currentPassword: $('#password-current').value,
+    newPassword: $('#password-new').value,
+    confirmPassword: $('#password-confirm').value,
+  };
+  if (body.newPassword !== body.confirmPassword) {
+    return accountMessage('#password-msg', 'Xác nhận mật khẩu mới không khớp');
+  }
+  const sessionId = sessionEpoch;
+  passwordSubmitting = true;
+  $('#password-save').disabled = true;
+  accountMessage('#password-msg', '');
+  try {
+    const result = await api('/auth/me/password', 'PATCH', body);
+    if (sessionEpoch !== sessionId) return;
+    clearPasswordFields();
+    accountMessage('#password-msg', result.message, true);
+  } catch (err) {
+    if (sessionEpoch === sessionId) accountMessage('#password-msg', err.message);
+  } finally {
+    passwordSubmitting = false;
+    $('#password-save').disabled = false;
+  }
+};
 
 /* ---------- Xóa tài khoản (cần nhập lại mật khẩu) ---------- */
 $('#btn-del-acc').onclick = () => {
@@ -281,12 +584,20 @@ $('#btn-del-acc').onclick = () => {
 $('#acc-cancel').onclick = () => $('#dlg-acc').close();
 $('#acc-form').onsubmit = async (e) => {
   e.preventDefault();
+  if (accountDeleting) return;
+  accountDeleting = true;
+  $('#acc-submit').disabled = true;
+  $('#acc-err').textContent = '';
   try {
     await api('/auth/me', 'DELETE', { password: $('#acc-pass').value });
     $('#dlg-acc').close();
     logout();
     toast('Tài khoản đã được xóa');
   } catch (err) { $('#acc-err').textContent = err.message; }
+  finally {
+    accountDeleting = false;
+    $('#acc-submit').disabled = false;
+  }
 };
 
 /* ---------- Tìm kiếm ---------- */
@@ -297,7 +608,7 @@ $('#search').onkeydown = (e) => {
 // Phím tắt: nhấn / để nhảy vào ô tìm kiếm
 document.addEventListener('keydown', (e) => {
   if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
-  if ($('#app').hidden || document.querySelector('dialog[open]')) return;
+  if ($('#app').hidden || $('#tasks-page').hidden || document.querySelector('dialog[open]')) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
   e.preventDefault();
   $('#search').focus();
@@ -334,6 +645,8 @@ function start() {
   $('#search').value = filter.q;
   document.querySelectorAll('#seg button').forEach((b) => b.classList.toggle('on', b.dataset.s === filter.status));
   load();
+  navigate(location.hash === '#account' ? 'account' : 'tasks', true);
+  if (location.hash !== '#account') loadProfile();
 }
 $('#auth-pic').innerHTML = picture('auth');
-if (token) start(); else $('#auth').hidden = false;
+if (token) start(); else logout();

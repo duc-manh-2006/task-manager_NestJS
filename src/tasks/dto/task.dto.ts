@@ -1,5 +1,5 @@
 import {
-  IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength,
+  IsDateString, IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, ValidateIf,
 } from 'class-validator';
 
 const STATUSES = ['TODO', 'DOING', 'DONE'];
@@ -17,21 +17,22 @@ export class CreateTaskDto {
   @MaxLength(500)
   description?: string;
 
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsIn(STATUSES)
   status?: 'TODO' | 'DOING' | 'DONE';
 
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsIn(PRIORITIES)
   priority?: 'LOW' | 'MEDIUM' | 'HIGH';
 
   @IsOptional()
   @Matches(DATE_FORMAT, { message: DATE_MSG })
+  @IsDateString({ strict: true }, { message: 'Ngày không hợp lệ' })
   dueDate?: string;
 }
 
 export class UpdateTaskDto {
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsNotEmpty()
   @MaxLength(100)
   title?: string;
@@ -41,16 +42,17 @@ export class UpdateTaskDto {
   @MaxLength(500)
   description?: string;
 
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsIn(STATUSES)
   status?: 'TODO' | 'DOING' | 'DONE';
 
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsIn(PRIORITIES)
   priority?: 'LOW' | 'MEDIUM' | 'HIGH';
 
   @IsOptional()
   @Matches(DATE_FORMAT, { message: DATE_MSG })
+  @IsDateString({ strict: true }, { message: 'Ngày không hợp lệ' })
   dueDate?: string;
 }
 
@@ -61,9 +63,11 @@ export class FilterTaskDto {
 
   @IsOptional()
   @Matches(DATE_FORMAT, { message: DATE_MSG })
+  @IsDateString({ strict: true }, { message: 'Ngày không hợp lệ' })
   dueAfter?: string;
 
   @IsOptional()
   @Matches(DATE_FORMAT, { message: DATE_MSG })
+  @IsDateString({ strict: true }, { message: 'Ngày không hợp lệ' })
   dueBefore?: string;
 }
