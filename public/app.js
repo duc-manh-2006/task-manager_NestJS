@@ -166,7 +166,6 @@ function saveFilter() {
 }
 
 function render() {
-  renderCalendar();
   $('#n-all').textContent = all.length;
   $('#n-doing').textContent = all.filter((t) => t.status === 'DOING').length;
   $('#n-done').textContent = all.filter((t) => t.status === 'DONE').length;
@@ -289,7 +288,7 @@ function addDays(n) {
 $('#chips').onclick = (e) => {
   const d = e.target.dataset.d;
   if (d === undefined) return;
-  $('#e-due').value = addDays(Number(d));
+  setDueDate(addDays(Number(d)));
 };
 
 /* ---------- Xác nhận xóa (Hủy được chọn sẵn, Esc = Hủy) ---------- */
@@ -315,7 +314,7 @@ function openDialog(t) {
   $('#e-desc').value = t ? t.description || '' : '';
   $('#e-status').value = t ? t.status : 'TODO';
   $('#e-pri').value = t ? t.priority || 'MEDIUM' : 'MEDIUM';
-  $('#e-due').value = t ? t.dueDate || '' : '';
+  setDueDate(t?.dueDate || '');
   $('#edit-err').textContent = '';
   $('#dlg').showModal();
   $('#e-title').focus();
@@ -653,53 +652,6 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- Bộ lọc ---------- */
-let month = new Date();
-function renderCalendar() {
-  const now = today();
-  const tomorrow = addDays(1);
-  const pending = all.filter(t => t.status !== 'DONE' && t.dueDate);
-  const important = pending.filter(t => t.priority === 'HIGH');
-  const urgent = important.some(t => t.dueDate <= now);
-  const soon = important.some(t => t.dueDate === tomorrow);
-  const tab = $('#seg [data-s="TODAY"]');
-  tab.dataset.urgency = urgent ? 'urgent' : soon ? 'soon' : '';
-  tab.title = urgent ? 'Việc ưu tiên cao đến hạn hôm nay hoặc đã quá hạn' : soon ? 'Việc ưu tiên cao đến hạn ngày mai' : 'Việc đến hạn hôm nay hoặc đã quá hạn';
-  const year = month.getFullYear(), m = month.getMonth();
-  $('#month-label').textContent = 'Tháng ' + (m + 1) + ', ' + year;
-  const counts = new Map();
-  for (const t of all) counts.set(t.dueDate, (counts.get(t.dueDate) || 0) + 1);
-  const offset = (new Date(year,m,1).getDay() + 6) % 7;
-  const days = [];
-  for (let n = 1; n <= new Date(year,m+1,0).getDate(); n++) {
-    const date = [year,String(m+1).padStart(2,'0'),String(n).padStart(2,'0')].join('-');
-    const count = counts.get(date) || 0;
-    days.push(`<button data-date="${date}" aria-label="${fmt(date)}, ${count} công việc" aria-pressed="${date === filter.after && date === filter.before}" ${date === now ? 'aria-current="date"' : ''} ${n === 1 ? 'style="grid-column-start:'+(offset+1)+'"' : ''}>${n}${count ? '<small>• '+count+'</small>' : ''}</button>`);
-  }
-  $('#month-days').innerHTML = days.join('');
-  const upcoming = pending.filter(t => t.dueDate >= now).sort((a,b) => a.dueDate.localeCompare(b.dueDate) || RANK[a.priority]-RANK[b.priority]).slice(0,3);
-  $('#upcoming').innerHTML = upcoming.map(t => `<p><strong>${esc(t.title)}</strong><small>${dueText(t,now)}</small></p>`).join('') || '<p>Chưa có việc sắp đến hạn.</p>';
-  $('#range-label').textContent = filter.after === filter.before && filter.after ? fmt(filter.after)
-    : [filter.after && 'Từ '+fmt(filter.after), filter.before && 'đến '+fmt(filter.before)].filter(Boolean).join(' ') || 'Khoảng ngày';
-}
-function moveMonth(step) {
-  month = new Date(month.getFullYear(),month.getMonth()+step,1);
-  renderCalendar();
-}
-$('#prev-month').onclick = () => moveMonth(-1);
-$('#next-month').onclick = () => moveMonth(1);
-$('#month-days').onclick = e => {
-  const date = e.target.closest('button')?.dataset.date;
-  if (!date) return;
-  filter.after = filter.before = $('#f-after').value = $('#f-before').value = date;
-  filter.q = $('#search').value = '';
-  setStatus('');
-};
-$('.calendar-toggle').onclick = e => {
-  const button = e.currentTarget;
-  const expanded = button.getAttribute('aria-expanded') !== 'true';
-  button.setAttribute('aria-expanded', String(expanded));
-  button.textContent = expanded ? 'Thu gọn lịch' : 'Xem lịch';
-};
 function setStatus(s) {
   filter.status = s;
   document.querySelectorAll('#seg button').forEach((b) => b.classList.toggle('on', b.dataset.s === s));
@@ -707,11 +659,50 @@ function setStatus(s) {
 }
 $('#seg').onclick = (e) => { if ('s' in e.target.dataset) setStatus(e.target.dataset.s); };
 $('#stats').onclick = (e) => { const b = e.target.closest('.stat'); if (b) setStatus(b.dataset.s); };
-$('#f-after').onchange = (e) => { filter.after = e.target.value; load(); };
-$('#f-before').onchange = (e) => { filter.before = e.target.value; load(); };
+function syncDateFields() {
+  for (const key of ['after', 'before']) {
+    $('#f-' + key).value = filter[key];
+    const field = $('#' + key + '-text');
+    field.value = fmt(filter[key]);
+    field.setCustomValidity?.('');
+  }
+}
+function bindDateField(picker, field, onChange) {
+  picker.onchange = () => {
+    field.value = fmt(picker.value);
+    field.setCustomValidity?.('');
+    onChange?.(picker.value);
+  };
+  field.oninput = () => field.setCustomValidity('');
+  field.onchange = () => {
+    const value = field.value.trim();
+    const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
+    const iso = match && [match[3], match[2], match[1]].join('-');
+    const parsed = iso && new Date(iso);
+    if (value && (!parsed || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== iso || match[3] === '0000')) {
+      field.setCustomValidity('Nhập ngày hợp lệ theo dạng dd/mm/yyyy.');
+      field.reportValidity();
+      return;
+    }
+    picker.value = iso || '';
+    picker.onchange();
+  };
+  field.onkeydown = e => { if (e.key === 'Enter') field.blur(); };
+}
+for (const key of ['after', 'before']) {
+  bindDateField($('#f-' + key), $('#' + key + '-text'), value => {
+    filter[key] = value;
+    load();
+  });
+}
+bindDateField($('#e-due'), $('#due-text'));
+function setDueDate(value) {
+  $('#e-due').value = value;
+  $('#e-due').onchange();
+}
 function clearFilter() {
   filter = { status: '', after: '', before: '', q: '' };
-  $('#f-after').value = $('#f-before').value = '';
+  syncDateFields();
   $('#search').value = '';
   document.querySelectorAll('#seg button').forEach((b) => b.classList.toggle('on', b.dataset.s === ''));
   load();
@@ -725,8 +716,7 @@ function start() {
   $('#app-err').textContent = '';
   $('#who').textContent = localStorage.getItem('email') || '';
   try { filter = { ...filter, ...JSON.parse(sessionStorage.getItem('filter') || '{}') }; } catch {}
-  $('#f-after').value = filter.after;
-  $('#f-before').value = filter.before;
+  syncDateFields();
   $('#search').value = filter.q;
   document.querySelectorAll('#seg button').forEach((b) => b.classList.toggle('on', b.dataset.s === filter.status));
   load();
