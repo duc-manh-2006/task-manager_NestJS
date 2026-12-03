@@ -1,4 +1,4 @@
-import { Column, Entity, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, DeleteDateColumn, Entity, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 import { User } from '../users/user.entity';
 
 @Entity()
@@ -20,6 +20,9 @@ export class Task {
 
   @Column({ type: 'date', nullable: true })
   dueDate: string;
+
+  @DeleteDateColumn({ select: false })
+  deletedAt: Date;
 
   @ManyToOne(() => User, (user) => user.tasks, { onDelete: 'CASCADE' })
   user: User;

@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, LessThan, MoreThanOrEqual, Repository } from 'typeorm';
 import { Task } from './task.entity';
 import { CreateTaskDto, FilterTaskDto, UpdateTaskDto } from './dto/task.dto';
 
@@ -40,8 +40,17 @@ export class TasksService {
   }
 
   async remove(userId: number, id: number) {
-    const task = await this.findOne(userId, id);
-    await this.repo.remove(task);
+    await this.repo.delete({ deletedAt: LessThan(new Date(Date.now() - 30_000)) });
+    const result = await this.repo.softDelete({ id, user: { id: userId }, deletedAt: IsNull() });
+    if (!result.affected) throw new NotFoundException('Không tìm thấy công việc');
     return { message: 'Đã xóa' };
+  }
+
+  async restore(userId: number, id: number) {
+    const result = await this.repo.restore({
+      id, user: { id: userId }, deletedAt: MoreThanOrEqual(new Date(Date.now() - 30_000)),
+    });
+    if (!result.affected) throw new NotFoundException('Không thể hoàn tác công việc này nữa');
+    return { message: 'Đã khôi phục công việc' };
   }
 }

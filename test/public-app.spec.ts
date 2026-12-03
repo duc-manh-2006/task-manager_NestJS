@@ -81,6 +81,18 @@ function setup(initialTheme?: string) {
 }
 
 describe('task form submission', () => {
+  it('shows overdue tasks before today and orders each group by priority', () => {
+    const { run, element } = setup();
+    run(`filter.status = 'TODAY';
+      tasks = [
+        [1,'2000-01-01','LOW'], [2,today(),'HIGH'], [3,'2001-01-01','HIGH'],
+        [4,today(),'LOW'], [5,null,'HIGH'], [6,'2999-01-01','HIGH'], [7,today(),'HIGH']
+      ].map(([id,dueDate,priority]) => ({id,title:'Task',dueDate,priority,status:id === 7 ? 'DONE' : 'TODO'}));
+      render()`);
+    expect(element('#list').innerHTML.match(/data-id="\d+"/g)).toEqual(
+      [3,1,2,4].map(id => `data-id="${id}"`),
+    );
+  });
   it.each(['POST', 'PATCH'])('sends only one %s while saving', async (method) => {
     const { element, fetch, run } = setup();
     run(method === 'POST' ? 'openDialog(null)' : "openDialog({ id: 1, title: 'Review', status: 'TODO' })");

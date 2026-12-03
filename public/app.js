@@ -96,6 +96,7 @@ $('#auth-form').onsubmit = async (e) => {
 };
 
 function logout(msg = '') {
+  $('#undo-notices').textContent = '';
   sessionEpoch++;
   history.replaceState(null, '', '#login');
   loadSeq++; // hủy mọi lần tải đang chờ
@@ -129,7 +130,7 @@ async function load() {
   saveFilter();
   if (!all.length) $('#list').innerHTML = '<div class="empty">Đang tải...</div>';
   const p = new URLSearchParams();
-  if (filter.status) p.set('status', filter.status);
+  if (filter.status && filter.status !== 'TODAY') p.set('status', filter.status);
   if (filter.after) p.set('dueAfter', filter.after);
   if (filter.before) p.set('dueBefore', filter.before);
   try {
@@ -165,13 +166,20 @@ function saveFilter() {
 }
 
 function render() {
+  renderCalendar();
   $('#n-all').textContent = all.length;
   $('#n-doing').textContent = all.filter((t) => t.status === 'DOING').length;
   $('#n-done').textContent = all.filter((t) => t.status === 'DONE').length;
   document.querySelectorAll('#stats .stat').forEach((b) => b.classList.toggle('on', b.dataset.s === filter.status));
   const list = $('#list');
   const key = norm(filter.q.trim());
-  const shown = key ? tasks.filter((t) => norm(t.title + ' ' + (t.description || '')).includes(key)) : tasks;
+  const t0 = today();
+  let shown = key ? tasks.filter((t) => norm(t.title + ' ' + (t.description || '')).includes(key)) : tasks;
+  if (filter.status === 'TODAY') {
+    shown = shown.filter(t => t.status !== 'DONE' && t.dueDate && t.dueDate <= t0);
+    shown.sort((a, b) => Number(a.dueDate === t0) - Number(b.dueDate === t0)
+      || RANK[a.priority] - RANK[b.priority] || a.dueDate.localeCompare(b.dueDate));
+  }
   if (!shown.length) {
     const filtered = filter.status || filter.after || filter.before || key;
     list.innerHTML = filtered
@@ -179,7 +187,6 @@ function render() {
       : '<div class="empty">' + picture('empty') + '<p>Bạn chưa có công việc nào.</p><button type="button" class="btn primary" data-act="focus">Thêm công việc đầu tiên</button></div>';
     return;
   }
-  const t0 = today();
   list.innerHTML = shown.map((t) => {
     return `<div class="row ${t.status === 'DONE' ? 'done' : ''}" data-id="${t.id}">
       <select class="st ${t.status}" data-act="status" aria-label="Trạng thái">
@@ -224,9 +231,15 @@ $('#list').onclick = async (e) => {
   const id = Number(e.target.closest('.row').dataset.id);
   const t = tasks.find((x) => x.id === id);
   if (act === 'del') {
+    const session = sessionEpoch;
     if (!(await askDelete(t.title))) return;
-    try { await api('/tasks/' + id, 'DELETE'); toast('Đã xóa công việc'); load(); }
-    catch (err) { $('#app-err').textContent = err.message; }
+    if (session !== sessionEpoch) return;
+    try {
+      await api('/tasks/' + id, 'DELETE');
+      if (session !== sessionEpoch) return;
+      offerUndo(t, session);
+      await load();
+    } catch (err) { if (session === sessionEpoch) $('#app-err').textContent = err.message; }
     return;
   }
   openDialog(t);
@@ -234,6 +247,31 @@ $('#list').onclick = async (e) => {
 
 /* ---------- Thông báo nhỏ ---------- */
 let toastTimer;
+function offerUndo(task, session) {
+  const notice = document.createElement('div');
+  const button = document.createElement('button');
+  notice.textContent = 'Đã xóa “' + task.title + '” ';
+  button.className = 'btn';
+  button.textContent = 'Hoàn tác';
+  notice.append(button);
+  $('#undo-notices').append(notice);
+  const timer = setTimeout(() => notice.remove(), 15000);
+  button.onclick = async () => {
+    if (button.disabled || session !== sessionEpoch) return;
+    button.disabled = true;
+    try {
+      await api('/tasks/' + task.id + '/restore', 'POST');
+      if (session !== sessionEpoch) return;
+      clearTimeout(timer);
+      notice.remove();
+      toast('Đã khôi phục công việc');
+      await load();
+    } catch (err) {
+      if (session === sessionEpoch) $('#app-err').textContent = err.message;
+      button.disabled = false;
+    }
+  };
+}
 function toast(msg) {
   const el = $('#toast');
   el.textContent = msg;
@@ -256,7 +294,7 @@ $('#chips').onclick = (e) => {
 
 /* ---------- Xác nhận xóa (Hủy được chọn sẵn, Esc = Hủy) ---------- */
 function askDelete(title) {
-  $('#del-text').textContent = 'Công việc "' + title + '" sẽ bị xóa vĩnh viễn.';
+  $('#del-text').textContent = 'Xóa công việc “' + title + '”? Bạn có thể hoàn tác trong 15 giây.';
   const dlg = $('#dlg-del');
   return new Promise((resolve) => {
     const done = (v) => { resolve(v); dlg.close(); };
@@ -615,6 +653,53 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- Bộ lọc ---------- */
+let month = new Date();
+function renderCalendar() {
+  const now = today();
+  const tomorrow = addDays(1);
+  const pending = all.filter(t => t.status !== 'DONE' && t.dueDate);
+  const important = pending.filter(t => t.priority === 'HIGH');
+  const urgent = important.some(t => t.dueDate <= now);
+  const soon = important.some(t => t.dueDate === tomorrow);
+  const tab = $('#seg [data-s="TODAY"]');
+  tab.dataset.urgency = urgent ? 'urgent' : soon ? 'soon' : '';
+  tab.title = urgent ? 'Việc ưu tiên cao đến hạn hôm nay hoặc đã quá hạn' : soon ? 'Việc ưu tiên cao đến hạn ngày mai' : 'Việc đến hạn hôm nay hoặc đã quá hạn';
+  const year = month.getFullYear(), m = month.getMonth();
+  $('#month-label').textContent = 'Tháng ' + (m + 1) + ', ' + year;
+  const counts = new Map();
+  for (const t of all) counts.set(t.dueDate, (counts.get(t.dueDate) || 0) + 1);
+  const offset = (new Date(year,m,1).getDay() + 6) % 7;
+  const days = [];
+  for (let n = 1; n <= new Date(year,m+1,0).getDate(); n++) {
+    const date = [year,String(m+1).padStart(2,'0'),String(n).padStart(2,'0')].join('-');
+    const count = counts.get(date) || 0;
+    days.push(`<button data-date="${date}" aria-label="${fmt(date)}, ${count} công việc" aria-pressed="${date === filter.after && date === filter.before}" ${date === now ? 'aria-current="date"' : ''} ${n === 1 ? 'style="grid-column-start:'+(offset+1)+'"' : ''}>${n}${count ? '<small>• '+count+'</small>' : ''}</button>`);
+  }
+  $('#month-days').innerHTML = days.join('');
+  const upcoming = pending.filter(t => t.dueDate >= now).sort((a,b) => a.dueDate.localeCompare(b.dueDate) || RANK[a.priority]-RANK[b.priority]).slice(0,3);
+  $('#upcoming').innerHTML = upcoming.map(t => `<p><strong>${esc(t.title)}</strong><small>${dueText(t,now)}</small></p>`).join('') || '<p>Chưa có việc sắp đến hạn.</p>';
+  $('#range-label').textContent = filter.after === filter.before && filter.after ? fmt(filter.after)
+    : [filter.after && 'Từ '+fmt(filter.after), filter.before && 'đến '+fmt(filter.before)].filter(Boolean).join(' ') || 'Khoảng ngày';
+}
+function moveMonth(step) {
+  month = new Date(month.getFullYear(),month.getMonth()+step,1);
+  renderCalendar();
+}
+$('#prev-month').onclick = () => moveMonth(-1);
+$('#next-month').onclick = () => moveMonth(1);
+$('#month-days').onclick = e => {
+  const date = e.target.closest('button')?.dataset.date;
+  if (!date) return;
+  filter.after = filter.before = $('#f-after').value = $('#f-before').value = date;
+  filter.q = $('#search').value = '';
+  setStatus('');
+};
+$('.calendar-toggle').onclick = e => {
+  const button = e.currentTarget;
+  const expanded = button.getAttribute('aria-expanded') !== 'true';
+  button.setAttribute('aria-expanded', String(expanded));
+  button.textContent = expanded ? 'Thu gọn lịch' : 'Xem lịch';
+};
 function setStatus(s) {
   filter.status = s;
   document.querySelectorAll('#seg button').forEach((b) => b.classList.toggle('on', b.dataset.s === s));

@@ -43,6 +43,7 @@
     </div>
   </header>
   <main id="tasks-page">
+    <div class="task-column">
     <div class="stats" id="stats">
       <button type="button" class="stat on" data-s="" style="--c:#3d5afe;--on:#fff"><b id="n-all">0</b><span>Tổng số công việc</span></button>
       <button type="button" class="stat" data-s="DOING" style="--c:#ffc233;--on:#161a3a"><b id="n-doing">0</b><span>Đang làm</span></button>
@@ -58,18 +59,30 @@
     <div class="filters">
       <div class="seg" id="seg">
         <button type="button" data-s="" class="on">Tất cả</button>
+        <button type="button" data-s="TODAY">Hôm nay</button>
         <button type="button" data-s="TODO">Cần làm</button>
         <button type="button" data-s="DOING">Đang làm</button>
         <button type="button" data-s="DONE">Hoàn thành</button>
       </div>
-      <div class="dates">
+      <details class="range"><summary id="range-label">Khoảng ngày</summary><div class="dates">
         Hạn từ <input type="date" id="f-after" aria-label="Hạn từ ngày">
         đến <input type="date" id="f-before" aria-label="Hạn đến ngày">
         <button type="button" class="btn link" id="f-clear">Xóa lọc</button>
-      </div>
+      </div></details>
     </div>
 
     <div class="list" id="list"></div>
+    </div>
+    <aside class="calendar">
+      <button class="btn calendar-toggle" type="button" aria-expanded="false" aria-controls="calendar-body">Xem lịch</button>
+      <div id="calendar-body">
+        <h2>Lịch công việc</h2>
+        <div class="month-nav"><button class="btn" id="prev-month" aria-label="Tháng trước">‹</button><strong id="month-label"></strong><button class="btn" id="next-month" aria-label="Tháng sau">›</button></div>
+        <div class="weekdays" aria-hidden="true"><span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span></div>
+        <div id="month-days"></div>
+        <h3>Sắp đến hạn</h3><div id="upcoming"></div>
+      </div>
+    </aside>
   </main>
   <main id="account-page" hidden>
     <div class="head">
@@ -195,6 +208,7 @@
 </dialog>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="undo-notices" aria-live="polite"></div>
 
 <!-- Hộp thoại xác nhận xóa -->
 <dialog id="dlg-del">

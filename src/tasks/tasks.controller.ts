@@ -41,4 +41,9 @@ export class TasksController {
   remove(@Req() req: AuthRequest, @Param('id', ParseIntPipe) id: number) {
     return this.tasks.remove(req.user.sub, id);
   }
+
+  @Post(':id/restore')
+  restore(@Req() req: AuthRequest, @Param('id', ParseIntPipe) id: number) {
+    return this.tasks.restore(req.user.sub, id);
+  }
 }

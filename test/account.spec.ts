@@ -9,6 +9,8 @@ import { AuthService } from '../src/auth/auth.service';
 import { AuthGuard } from '../src/auth/auth.guard';
 import { User } from '../src/users/user.entity';
 import { Task } from '../src/tasks/task.entity';
+import { TasksController } from '../src/tasks/tasks.controller';
+import { TasksService } from '../src/tasks/tasks.service';
 
 describe('personal account API', () => {
   let app: INestApplication;
@@ -27,8 +29,8 @@ describe('personal account API', () => {
         TypeOrmModule.forFeature([User, Task]),
         JwtModule.register({ global: true, secret: 'account-test-only', signOptions: { expiresIn: '5m' } }),
       ],
-      controllers: [AuthController],
-      providers: [AuthService, AuthGuard],
+      controllers: [AuthController, TasksController],
+      providers: [AuthService, AuthGuard, TasksService],
     }).compile();
     app = mod.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
@@ -50,6 +52,24 @@ describe('personal account API', () => {
   });
 
   afterAll(async () => { await app?.close(); });
+
+  it('restores the same deleted task only for its owner and within the undo window', async () => {
+    const server = app.getHttpServer();
+    const fields = { title: 'Report', description: 'Draft', status: 'DOING', priority: 'HIGH', dueDate: '2026-12-10' };
+    const created = await request(server).post('/tasks').auth(token, { type: 'bearer' }).send(fields).expect(201);
+    const id = created.body.id;
+    const path = '/tasks/' + id;
+    const remove = () => request(server).delete(path).auth(token, { type: 'bearer' }).expect(200);
+    const restore = (who: string) => request(server).post(path + '/restore').auth(who, { type: 'bearer' });
+    await remove();
+    await request(server).get('/tasks').auth(token, { type: 'bearer' }).expect(200, []);
+    await restore(otherToken).expect(404);
+    await restore(token).expect(201);
+    await request(server).get(path).auth(token, { type: 'bearer' }).expect(200, { id, ...fields });
+    await remove();
+    await db.getRepository(Task).update(id, { deletedAt: new Date(Date.now() - 60_000) });
+    await restore(token).expect(404);
+  });
 
   it('requires authentication for every account route', async () => {
     await request(app.getHttpServer()).patch('/auth/me/email').send({}).expect(401);
